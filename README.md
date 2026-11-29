@@ -13,10 +13,10 @@
 | Jhimy Mercado Caceres | [@JhimyMc](https://github.com/JhimyMc) | Líder | Estudiantes + docker-compose + CI | ✅ 100 % |
 | Luis Cristian Rafaele Huaman | [@Luis-sketch993](https://github.com/Luis-sketch993) | Desarrollador | Cursos | ✅ 100 % |
 | Daniel Benjamin Quispirroca Benitez | [@Daniel318767](https://github.com/Daniel318767) | Desarrollador | Inscripciones | ✅ 100 % |
-| Edwards Andree Ochoa Cutipa | [@andres8a21](https://github.com/andres8a21) | Desarrollador | Progreso | ❌ 0 % |
+| Edwards Andree Ochoa Cutipa | [@andres8a21](https://github.com/andres8a21) | Desarrollador | Progreso | ✅ 100 % |
 | Urpi Radhakrisna Pilco Del Alamo | [@sakataaaaaa](https://github.com/sakataaaaaa) | Desarrollador | Certificados | ✅ 100 % |
 
-> ⚠️ **Estado actual:** 4 de los 5 microservicios están implementados, probados y fusionados en `main`. La carpeta `progreso/` está vacía porque **el microservicio Progreso no fue entregado**. Ver la sección [Estado actual y limitaciones](#-estado-actual-y-limitaciones).
+> ✅ **Estado actual:** los 5 microservicios están implementados, probados y fusionados en `main`. El flujo completo funciona: registro → inscripción → progreso → certificado. Ver la sección [Estado actual](#-estado-actual).
 
 ---
 
@@ -42,15 +42,15 @@ El sistema está construido con una **arquitectura de microservicios**: cada ser
 | **Estudiantes** | 3001 | Registrar y consultar estudiantes | — | ✅ |
 | **Cursos** | 3002 | Catálogo de cursos y número de lecciones | — | ✅ |
 | **Inscripciones** | 3003 | Inscribir a un estudiante en un curso | Estudiantes, Cursos | ✅ |
-| **Progreso** | 3004 | Registrar lecciones completadas y calcular el % de avance | Inscripciones, Cursos | ❌ No entregado |
-| **Certificados** | 3005 | Emitir el certificado cuando el progreso llega al 100 % | Inscripciones, Progreso | ✅ (depende de Progreso) |
+| **Progreso** | 3004 | Registrar lecciones completadas y calcular el % de avance | Inscripciones, Cursos | ✅ |
+| **Certificados** | 3005 | Emitir el certificado cuando el progreso llega al 100 % | Inscripciones, Progreso | ✅ |
 
 ```mermaid
 flowchart LR
     E[Estudiantes :3001]
     C[Cursos :3002]
     I[Inscripciones :3003]
-    P[Progreso :3004<br/>NO ENTREGADO]
+    P[Progreso :3004]
     X[Certificados :3005]
 
     I -- valida estudiante --> E
@@ -59,8 +59,6 @@ flowchart LR
     P -- total de lecciones --> C
     X -- valida inscripción --> I
     X -- verifica 100 % --> P
-
-    style P fill:#f8d7da,stroke:#c0392b,color:#000
 ```
 
 **Tecnologías:** Node.js + Express · PostgreSQL 16 · Docker · Docker Compose · Jest + Supertest · GitHub Actions
@@ -137,14 +135,20 @@ docker compose exec <servicio> npm test
 | I4 | Inscripciones | Estudiante inexistente | `400` "El estudiante o curso no existe" |
 | I5 | Inscripciones | Curso inexistente | `400` |
 | I6 | Inscripciones | Inscripción duplicada | `409` |
-| P1–P7 | Progreso | — | ❌ **No implementadas (servicio no entregado)** |
+| P1 | Progreso | `GET /health` | `200` y `servicio: "progreso"` |
+| P2 | Progreso | `GET /progreso/inscripcion/1` | `200` y `porcentaje = 100` |
+| P3 | Progreso | `GET /progreso/inscripcion/2` | `200` y `porcentaje = 33` |
+| P4 | Progreso | `POST` con lección válida | `201` |
+| P5 | Progreso | `POST` con inscripción inexistente | `400` |
+| P6 | Progreso | `POST` con lección mayor al total del curso | `400` |
+| P7 | Progreso | `POST` con lección repetida | `409` |
 | X1 | Certificados | `GET /health` | `200` y `servicio: "certificados"` |
 | X2 | Certificados | Progreso incompleto (33 %) | `400` "El curso no está completado" |
 | X3 | Certificados | Inscripción inexistente | `400` |
 | X4 | Certificados | Emitir con 100 %, verificar por código y rechazar duplicado | `201`, `200`, `409` |
 | X5 | Certificados | Código inexistente | `404` |
 
-**Resumen:** Estudiantes 7/7 ✅ · Cursos 7/7 ✅ · Inscripciones 6/6 ✅ · Certificados 5/5 ✅ (con Progreso levantado localmente) · Progreso 0/7 ❌
+**Resumen:** Estudiantes 7/7 ✅ · Cursos 7/7 ✅ · Inscripciones 6/6 ✅ · Progreso 7/7 ✅ · Certificados 5/5 ✅ · **Total: 32/32 pruebas aprobadas**
 
 ---
 
@@ -292,7 +296,7 @@ El flujo CI construye las imágenes, levanta los contenedores y ejecuta las prue
 
 ### Edwards Andree Ochoa Cutipa — @andres8a21 (Progreso)
 
-❌ **Sin entregas.** No se registraron commits, rama ni Pull Request del microservicio Progreso en el repositorio central. La carpeta `progreso/` permanece vacía.
+✅ **Microservicio Progreso** (puerto 3004) implementado y fusionado en `main` (PR #10). Registra las lecciones completadas de cada inscripción y calcula el porcentaje de avance consultando a **Inscripciones** y **Cursos**. Rechaza inscripciones inexistentes, lecciones fuera de rango (`400`) y lecciones repetidas (`409`). Sus 7 pruebas (P1–P7) pasan.
 
 ---
 
@@ -351,20 +355,20 @@ Emisión para una inscripción al 100 % (código `MU-9A50825D`), verificación p
 
 ---
 
-## ⚠️ Estado actual y limitaciones
+## ✅ Estado actual
 
-El microservicio **Progreso** no fue entregado, y esto afecta al flujo completo de la plataforma:
+Los 5 microservicios están completos y el flujo de la plataforma funciona de principio a fin:
 
 | Funcionalidad | Estado |
 |---------------|--------|
 | Registrar y consultar estudiantes | ✅ Funciona |
 | Consultar y gestionar cursos | ✅ Funciona |
 | Inscribir estudiantes en cursos | ✅ Funciona |
-| Registrar avance de lecciones y calcular % | ❌ No disponible |
-| Emitir certificados | ❌ Falla: Certificados no puede consultar el % de avance y responde `503 "No se pudo contactar a Inscripciones o Progreso"` |
-| Verificar un certificado por código | ✅ Funciona para certificados ya emitidos |
+| Registrar avance de lecciones y calcular % | ✅ Funciona |
+| Emitir certificados al llegar al 100 % | ✅ Funciona |
+| Verificar un certificado por código | ✅ Funciona |
 
-Aun así, el caso demuestra una ventaja de la arquitectura de microservicios: **la falta de un servicio no detiene a los demás**. Estudiantes, Cursos e Inscripciones siguen funcionando con normalidad; solo se pierde la funcionalidad que depende directamente de Progreso.
+La arquitectura de microservicios también se mantiene tolerante a fallos: si un servicio deja de responder, los que no dependen de él siguen funcionando y los que sí dependen responden `503` en lugar de caerse.
 
 ---
 
