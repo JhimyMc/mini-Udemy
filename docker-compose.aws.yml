@@ -1,0 +1,45 @@
+# Integración con AWS (Learner Lab). Se usa junto al docker-compose.yml principal:
+#   docker compose -f docker-compose.yml -f docker-compose.aws.yml up -d --build
+# Monta ~/.aws en modo solo lectura: las credenciales no se copian a la imagen ni al repositorio.
+
+x-aws-env: &aws-env
+  AWS_ENABLED: "true"
+  AWS_REGION: us-east-1
+  AWS_SHARED_CREDENTIALS_FILE: /root/.aws/credentials
+  AWS_CONFIG_FILE: /root/.aws/config
+  CLOUDWATCH_LOG_GROUP: /mini-udemy/microservicios
+
+x-aws-volumes: &aws-volumes
+  - ${HOME}/.aws:/root/.aws:ro
+
+services:
+  estudiantes:
+    environment:
+      <<: *aws-env
+      SERVICE_NAME: estudiantes
+    volumes: *aws-volumes
+
+  cursos:
+    environment:
+      <<: *aws-env
+      SERVICE_NAME: cursos
+    volumes: *aws-volumes
+
+  inscripciones:
+    environment:
+      <<: *aws-env
+      SERVICE_NAME: inscripciones
+    volumes: *aws-volumes
+
+  progreso:
+    environment:
+      <<: *aws-env
+      SERVICE_NAME: progreso
+    volumes: *aws-volumes
+
+  certificados:
+    environment:
+      <<: *aws-env
+      SERVICE_NAME: certificados
+      S3_BUCKET: ${S3_BUCKET:-mini-udemy-certificados-767397797910}
+    volumes: *aws-volumes

@@ -1,7 +1,9 @@
 const express = require('express');
 const pool = require('./db');
+const { registrarPeticiones } = require('./aws');
 
 const app = express();
+app.use(registrarPeticiones);
 app.use(express.json());
 
 // Consulta otro microservicio: true si existe, false si responde 404, error si falla.
