@@ -1,8 +1,10 @@
 const express = require('express');
 const crypto = require('crypto');
 const pool = require('./db');
+const { registrarPeticiones, guardarCertificadoEnS3 } = require('./aws');
 
 const app = express();
+app.use(registrarPeticiones);
 app.use(express.json());
 
 // Consulta otro microservicio: devuelve el JSON, null si responde 404, o lanza error.
@@ -83,7 +85,13 @@ app.post('/certificados', async (req, res) => {
             'INSERT INTO certificados (inscripcion_id, codigo) VALUES ($1, $2) RETURNING *',
             [inscripcion_id, generarCodigo()]
         );
-        res.status(201).json(result.rows[0]);
+        const certificado = result.rows[0];
+        await guardarCertificadoEnS3({
+            ...certificado,
+            estudiante_id: inscripcion.estudiante_id,
+            curso_id: inscripcion.curso_id
+        });
+        res.status(201).json(certificado);
     } catch (error) {
         if (error.code === '23505') {
             return res.status(409).json({ error: 'Ya existe un certificado para esta inscripción' });

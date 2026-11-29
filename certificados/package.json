@@ -8,6 +8,8 @@
     "test": "jest --runInBand"
   },
   "dependencies": {
+    "@aws-sdk/client-cloudwatch-logs": "^3.1179.0",
+    "@aws-sdk/client-s3": "^3.1179.0",
     "dotenv": "^16.4.5",
     "express": "^4.21.2",
     "pg": "^8.13.1"

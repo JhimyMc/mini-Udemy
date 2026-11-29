@@ -368,6 +368,151 @@ Aun así, el caso demuestra una ventaja de la arquitectura de microservicios: **
 
 ---
 
+## ☁️ Integración con AWS (Learner Lab)
+
+Para el examen final se integraron **servicios de AWS** al proyecto, usando AWS Academy Learner Lab en la región `us-east-1`:
+
+| Servicio AWS | Para qué se usa en mini-Udemy |
+|--------------|-------------------------------|
+| **Amazon CloudWatch Logs** | Los 5 microservicios registran cada petición HTTP (servicio, método, ruta, código y tiempo de respuesta). Con **Logs Insights** se analiza el tráfico, la latencia y los errores de toda la plataforma. |
+| **Amazon S3** | Cada certificado emitido se guarda como un documento JSON en un bucket privado, con un hash **SHA-256** para comprobar que no fue alterado. |
+| **Amazon Athena** | Consulta con SQL los certificados guardados en S3, por ejemplo cuántos se emitieron por curso. |
+
+```mermaid
+flowchart LR
+    U[curl / cliente] --> E[Estudiantes] & C[Cursos] & I[Inscripciones] & P[Progreso] & X[Certificados]
+    E & C & I & P & X -- "logs de cada petición" --> CW[(CloudWatch Logs<br/>/mini-udemy/microservicios)]
+    CW --> LI[Logs Insights]
+    X -- "certificado JSON + SHA-256" --> S3[(S3<br/>certificados/)]
+    S3 --> A[Athena]
+```
+
+### Decisiones de diseño
+
+- **Opcional y sin romper el CI:** la integración solo se activa con `AWS_ENABLED=true`, que define el archivo `docker-compose.aws.yml`. En GitHub Actions no hay credenciales de AWS, así que el proyecto se ejecuta como antes y las pruebas siguen pasando.
+- **Tolerante a fallos:** si AWS no responde (por ejemplo, porque las credenciales de Learner Lab caducaron), la API responde igual. El certificado queda en PostgreSQL y solo se registra un aviso en la salida del contenedor.
+- **Minimización de datos:** a S3 y CloudWatch no se envían nombres, correos ni cuerpos de petición. El certificado en S3 solo contiene identificadores (`estudiante_id`, `curso_id`), el código, la fecha y el hash.
+- **Seguridad:** el bucket bloquea todo acceso público y usa el cifrado predeterminado de S3 (SSE-S3). Las credenciales temporales se montan desde `~/.aws` en modo solo lectura; no se copian a las imágenes ni al repositorio.
+- **Node.js 22:** las imágenes pasaron de `node:18` a `node:22-bookworm-slim`, porque el AWS SDK for JavaScript v3 requiere Node.js 20 o superior.
+
+### 1. Credenciales de Learner Lab
+
+En Learner Lab: **Start Lab → AWS Details → AWS CLI → Show**. Copiar el bloque en `~/.aws/credentials` y comprobar:
+
+```bash
+aws sts get-caller-identity --region us-east-1
+```
+
+### 2. Crear los recursos (una sola vez)
+
+```bash
+# CloudWatch Logs: un grupo y un flujo por microservicio
+aws logs create-log-group --log-group-name "/mini-udemy/microservicios" --region us-east-1
+aws logs put-retention-policy --log-group-name "/mini-udemy/microservicios" --retention-in-days 7 --region us-east-1
+for s in estudiantes cursos inscripciones progreso certificados; do
+  aws logs create-log-stream --log-group-name "/mini-udemy/microservicios" --log-stream-name "$s" --region us-east-1
+done
+
+# S3: bucket privado para los certificados
+aws s3 mb s3://mini-udemy-certificados-767397797910 --region us-east-1
+aws s3api put-public-access-block --bucket mini-udemy-certificados-767397797910 \
+  --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
+```
+
+> Si se usa otra cuenta, cambiar el nombre del bucket y ejecutar con `S3_BUCKET=<nombre> docker compose ...`.
+
+### 3. Levantar el proyecto con AWS
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.aws.yml up -d --build
+docker compose ps
+```
+
+### 4. Recorrer el flujo completo
+
+```bash
+# La inscripción 2 tiene 1 de 3 lecciones. Se completan las otras dos:
+curl -s -X POST http://localhost:3004/progreso -H "Content-Type: application/json" -d '{"inscripcion_id":2,"leccion":2}'
+curl -s -X POST http://localhost:3004/progreso -H "Content-Type: application/json" -d '{"inscripcion_id":2,"leccion":3}'
+curl -s http://localhost:3004/progreso/inscripcion/2          # porcentaje: 100
+
+# Emitir el certificado (se guarda en PostgreSQL y en S3)
+curl -s -X POST http://localhost:3005/certificados -H "Content-Type: application/json" -d '{"inscripcion_id":2}'
+
+# Casos de error que también quedan registrados en CloudWatch
+curl -s -X POST http://localhost:3005/certificados -H "Content-Type: application/json" -d '{"inscripcion_id":3}'      # 400: curso incompleto
+curl -s -X POST http://localhost:3003/inscripciones -H "Content-Type: application/json" -d '{"estudiante_id":1,"curso_id":1}'  # 409: ya inscrito
+```
+
+### 5. Consultas en CloudWatch Logs Insights
+
+Grupo: `/mini-udemy/microservicios`.
+
+```sql
+-- Peticiones, latencia promedio y máxima por microservicio
+stats count(*) as peticiones, avg(durationMs) as promedioMs, max(durationMs) as maximoMs by servicio
+| sort peticiones desc
+```
+
+```sql
+-- Errores por servicio y código
+fields @timestamp, servicio, method, path, statusCode
+| filter statusCode >= 400
+| stats count(*) as errores by servicio, statusCode
+```
+
+```sql
+-- Éxito vs. error (gráfico circular)
+fields if(statusCode >= 400, "Error", "Éxito") as resultado
+| stats count(*) as peticiones by resultado
+```
+
+### 6. Certificados en S3
+
+```bash
+aws s3 ls s3://mini-udemy-certificados-767397797910/certificados/
+aws s3 cp s3://mini-udemy-certificados-767397797910/certificados/<CODIGO>.json -
+```
+
+### 7. Consultas en Athena
+
+Ubicación de resultados: `s3://mini-udemy-certificados-767397797910/athena-results/`.
+
+```sql
+CREATE DATABASE mini_udemy_db;
+```
+
+```sql
+CREATE EXTERNAL TABLE mini_udemy_db.certificados (
+    codigo STRING,
+    inscripcion_id INT,
+    estudiante_id INT,
+    curso_id INT,
+    fecha_emision STRING,
+    emitido_por STRING,
+    hash_sha256 STRING
+)
+ROW FORMAT SERDE 'org.openx.data.jsonserde.JsonSerDe'
+STORED AS TEXTFILE
+LOCATION 's3://mini-udemy-certificados-767397797910/certificados/';
+```
+
+```sql
+-- Certificados emitidos por curso
+SELECT curso_id, COUNT(*) AS certificados
+FROM mini_udemy_db.certificados
+GROUP BY curso_id
+ORDER BY certificados DESC;
+```
+
+### 8. Detener
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.aws.yml down
+```
+
+---
+
 ## ▶️ Cómo ejecutar el proyecto
 
 ```bash
